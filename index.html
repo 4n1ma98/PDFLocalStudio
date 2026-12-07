@@ -1,0 +1,2186 @@
+<!DOCTYPE html>
+<html lang="es" class="antialiased">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Local Studio — Unir, Dividir y Rotar 100% en tu Navegador</title>
+
+  <!-- Tipografía Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#fff1f2',
+              100: '#ffe4e6',
+              500: '#f43f5e',
+              600: '#e11d48',
+              700: '#be123c',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Inicialización temprana del tema para evitar parpadeos -->
+  <script>
+    (function initThemeEarly() {
+      try {
+        const saved = localStorage.getItem('pdf-local-studio-theme');
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (saved === 'dark' || (!saved && prefersDark)) {
+          document.documentElement.classList.add('dark');
+        } else {
+          document.documentElement.classList.remove('dark');
+        }
+      } catch (e) {
+        // Ignorar errores de acceso a localStorage
+      }
+    })();
+  </script>
+
+  <!-- Librerías pdf-lib y PDF.js -->
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <style>
+    /* Estilos auxiliares mínimos para scrollbar, animaciones y estado drag */
+    html {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    .dropzone-active {
+      border-color: #e11d48 !important;
+      background-color: rgba(225, 29, 72, 0.06) !important;
+    }
+    .dark .dropzone-active {
+      background-color: rgba(225, 29, 72, 0.14) !important;
+    }
+    .card-dragging {
+      opacity: 0.45;
+      transform: scale(0.98);
+    }
+    .card-drag-over {
+      box-shadow: 0 0 0 2px #e11d48;
+    }
+    .thumb-canvas {
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      display: block;
+    }
+    @keyframes slideInToast {
+      from {
+        opacity: 0;
+        transform: translateY(12px) scale(0.96);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+    .toast-enter {
+      animation: slideInToast 0.22s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-stone-50 text-stone-900 dark:bg-zinc-950 dark:text-zinc-100 transition-colors duration-200 flex flex-col">
+
+  <!-- ===================== CABECERA ===================== -->
+  <header class="sticky top-0 z-30 border-b border-stone-200/90 dark:border-zinc-800/90 bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-auto py-3 lg:py-0 lg:h-16 flex flex-wrap items-center justify-between gap-3">
+      <!-- Marca e insignia de privacidad -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm font-extrabold text-sm tracking-tight select-none">
+          PDF
+        </div>
+        <div class="flex flex-col">
+          <span class="font-bold text-base tracking-tight leading-tight">PDF Local Studio</span>
+          <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            100% Local · Privacidad Total
+          </span>
+        </div>
+      </div>
+
+      <!-- Selector de herramientas (pestañas) -->
+      <nav aria-label="Herramientas PDF" class="order-3 lg:order-2 w-full lg:w-auto flex items-center justify-center bg-stone-100 dark:bg-zinc-900 p-1 rounded-xl border border-stone-200 dark:border-zinc-800">
+        <button id="tab-merge" data-tool="merge" type="button"
+          class="tool-tab flex-1 lg:flex-none px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center justify-center gap-2">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+          </svg>
+          <span>Unir PDF</span>
+        </button>
+        <button id="tab-split" data-tool="split" type="button"
+          class="tool-tab flex-1 lg:flex-none px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center justify-center gap-2">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879 2.879M12 12L9.121 9.121m0 5.758a3 3 0 10-4.243 4.243 3 3 0 004.243-4.243zm0-5.758a3 3 0 10-4.243-4.243 3 3 0 004.243 4.243z" />
+          </svg>
+          <span>Dividir PDF</span>
+        </button>
+        <button id="tab-rotate" data-tool="rotate" type="button"
+          class="tool-tab flex-1 lg:flex-none px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center justify-center gap-2">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span>Rotar PDF</span>
+        </button>
+      </nav>
+
+      <!-- Interruptor de tema Oscuro / Claro -->
+      <div class="order-2 lg:order-3 flex items-center gap-2">
+        <button id="theme-toggle" type="button" title="Cambiar tema claro/oscuro"
+          class="p-2.5 rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-stone-100 dark:hover:bg-zinc-800 text-stone-700 dark:text-zinc-300 transition-colors flex items-center gap-2 text-xs font-medium">
+          <!-- Icono Sol (visible en oscuro) -->
+          <svg class="w-4 h-4 hidden dark:block text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <!-- Icono Luna (visible en claro) -->
+          <svg class="w-4 h-4 block dark:hidden text-stone-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+          <span class="hidden sm:inline" id="theme-label">Tema</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================== CONTENIDO PRINCIPAL ===================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+    <!-- ===== ZONA IZQUIERDA / CENTRO: DROPZONE + MINIATURAS ===== -->
+    <section class="lg:col-span-8 xl:col-span-9 flex flex-col gap-5">
+      <!-- Encabezado contextual de la herramienta -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 id="workspace-title" class="text-xl sm:text-2xl font-extrabold tracking-tight">Unir archivos PDF</h1>
+          <p id="workspace-subtitle" class="text-sm text-stone-500 dark:text-zinc-400 mt-0.5">
+            Combina varios documentos PDF en el orden que prefieras sin subirlos a ningún servidor.
+          </p>
+        </div>
+        <div id="workspace-top-actions" class="flex items-center gap-2 hidden">
+          <button id="btn-add-more" type="button"
+            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors flex items-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            <span id="btn-add-more-label">Añadir más PDF</span>
+          </button>
+          <button id="btn-clear-workspace" type="button"
+            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/60 transition-colors">
+            Limpiar
+          </button>
+        </div>
+      </div>
+
+      <!-- Selector de modo para la herramienta Unir (Solo PDF vs Mixto) -->
+      <div id="merge-mode-bar" class="flex flex-col gap-3">
+        <div class="inline-flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-2.5 shadow-sm">
+          <div class="flex items-center gap-2 px-1.5">
+            <span class="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">Modo de unión</span>
+          </div>
+          <div role="tablist" aria-label="Modo de archivos para unir" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-stone-100 dark:bg-zinc-950 p-1 rounded-xl border border-stone-200/80 dark:border-zinc-800 flex-1 sm:max-w-lg">
+            <button id="mode-btn-pdf" data-merge-mode="pdf-only" type="button" role="tab" aria-selected="true"
+              class="merge-mode-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+              </svg>
+              <span>Solo PDF</span>
+            </button>
+            <button id="mode-btn-mixed" data-merge-mode="mixed" type="button" role="tab" aria-selected="false"
+              class="merge-mode-btn px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              <span>Mixto (PDF + Imágenes y más)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Banner interactivo al cambiar de Mixto a Solo PDF con archivos no-PDF presentes -->
+        <div id="merge-filter-banner" class="hidden rounded-xl border border-amber-300 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
+            <svg class="w-5 h-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+            <p id="merge-filter-banner-text" class="text-xs sm:text-sm font-medium leading-snug">
+              Tienes archivos que no son PDF en tu lista. ¿Deseas quitarlos para cambiar al modo "Solo PDF"?
+            </p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="btn-filter-nonpdf-confirm" type="button"
+              class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors">
+              Quitar no-PDF y cambiar
+            </button>
+            <button id="btn-filter-nonpdf-cancel" type="button"
+              class="px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-xs font-semibold transition-colors">
+              Seguir en Mixto
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Input oculto para selección de archivos -->
+      <input id="file-input" type="file" accept=".pdf,application/pdf" class="hidden" />
+
+      <!-- Zona de carga Drag & Drop -->
+      <div id="dropzone" role="button" tabindex="0"
+        class="group rounded-2xl border-2 border-dashed border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900/70 hover:border-brand-500 dark:hover:border-brand-500 p-8 sm:p-14 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-4 min-h-[320px] shadow-sm">
+        <div class="w-16 h-16 rounded-2xl bg-brand-50 dark:bg-brand-600/15 text-brand-600 dark:text-brand-500 flex items-center justify-center group-hover:scale-105 transition-transform">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+          </svg>
+        </div>
+        <div class="max-w-md space-y-1.5">
+          <h2 id="dropzone-title" class="text-lg sm:text-xl font-bold tracking-tight">
+            Arrastra varios archivos PDF aquí
+          </h2>
+          <p id="dropzone-desc" class="text-xs sm:text-sm text-stone-500 dark:text-zinc-400 leading-relaxed">
+            Puedes subir múltiples archivos PDF a la vez y reordenarlos antes de unirlos.
+          </p>
+        </div>
+        <span id="dropzone-btn-text"
+          class="mt-1 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-600 group-hover:bg-brand-700 text-white text-sm font-bold shadow-sm transition-colors">
+          Seleccionar archivos PDF
+        </span>
+      </div>
+
+      <!-- Barra de progreso de renderizado de miniaturas -->
+      <div id="render-progress" class="hidden rounded-2xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-sm">
+        <div class="flex items-center justify-between text-xs font-semibold mb-2">
+          <span id="render-progress-text" class="text-stone-700 dark:text-zinc-300">Renderizando vistas previas...</span>
+          <span id="render-progress-pct" class="tabular-nums text-brand-600 dark:text-brand-500">0%</span>
+        </div>
+        <div class="w-full h-2 rounded-full bg-stone-100 dark:bg-zinc-800 overflow-hidden">
+          <div id="render-progress-bar" class="h-full rounded-full bg-brand-600 transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Contenedor de la cuadrícula de miniaturas -->
+      <div id="grid-container" class="hidden rounded-2xl border border-stone-200/80 dark:border-zinc-800/80 bg-stone-100/60 dark:bg-zinc-900/40 p-4 sm:p-5 transition-colors">
+        <div id="thumbnail-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+      </div>
+    </section>
+
+    <!-- ===== BARRA LATERAL DERECHA: OPCIONES Y ACCIÓN PRINCIPAL ===== -->
+    <aside class="lg:col-span-4 xl:col-span-3 lg:sticky lg:top-24 rounded-2xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm p-5 flex flex-col gap-5">
+
+      <!-- ===== PANEL OPCIONES: UNIR PDF ===== -->
+      <div id="sidebar-merge" class="tool-sidebar flex flex-col gap-4">
+        <div class="border-b border-stone-200 dark:border-zinc-800 pb-3">
+          <h2 class="font-bold text-base">Opciones de unión</h2>
+          <p class="text-xs text-stone-500 dark:text-zinc-400 mt-0.5">
+            Arrastra las tarjetas o usa las flechas para cambiar el orden final.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="rounded-xl bg-stone-50 dark:bg-zinc-950 border border-stone-200/80 dark:border-zinc-800 p-3">
+            <span class="text-[11px] font-medium uppercase tracking-wider text-stone-500 dark:text-zinc-400">Archivos</span>
+            <p id="merge-stat-files" class="text-xl font-extrabold tabular-nums mt-0.5">0</p>
+          </div>
+          <div class="rounded-xl bg-stone-50 dark:bg-zinc-950 border border-stone-200/80 dark:border-zinc-800 p-3">
+            <span class="text-[11px] font-medium uppercase tracking-wider text-stone-500 dark:text-zinc-400">Páginas</span>
+            <p id="merge-stat-pages" class="text-xl font-extrabold tabular-nums mt-0.5">0</p>
+          </div>
+        </div>
+
+        <!-- Opciones de maquetación para archivos no-PDF (visibles en modo Mixto) -->
+        <div id="merge-layout-options" class="hidden flex-col gap-3 rounded-xl border border-stone-200/90 dark:border-zinc-800 bg-stone-50/80 dark:bg-zinc-950/70 p-3.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-stone-800 dark:text-zinc-200">Maquetación (Imágenes / TXT)</span>
+            <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-brand-100 dark:bg-brand-600/20 text-brand-700 dark:text-brand-400">Mixto</span>
+          </div>
+
+          <div>
+            <label for="merge-page-size" class="block text-[11px] font-semibold text-stone-600 dark:text-zinc-400 mb-1">
+              Tamaño de página para imágenes
+            </label>
+            <select id="merge-page-size"
+              class="w-full px-2.5 py-2 rounded-lg text-xs font-medium border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-brand-500">
+              <option value="a4">Ajustar a A4 (auto-orientación)</option>
+              <option value="letter">Ajustar a Carta (auto-orientación)</option>
+              <option value="exact">Tamaño exacto de la imagen</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="merge-page-margin" class="block text-[11px] font-semibold text-stone-600 dark:text-zinc-400 mb-1">
+              Margen para imágenes
+            </label>
+            <select id="merge-page-margin"
+              class="w-full px-2.5 py-2 rounded-lg text-xs font-medium border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-brand-500">
+              <option value="0">Sin margen</option>
+              <option value="20" selected>Pequeño (20pt)</option>
+              <option value="40">Normal (40pt)</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label for="merge-filename" class="block text-xs font-semibold text-stone-700 dark:text-zinc-300 mb-1.5">
+            Nombre del archivo resultante
+          </label>
+          <input id="merge-filename" type="text" value="documento-unido.pdf"
+            class="w-full px-3 py-2 rounded-xl text-sm border border-stone-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-brand-500" />
+        </div>
+
+        <button id="btn-action-merge" type="button" disabled
+          class="w-full py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>Unir y descargar PDF</span>
+        </button>
+      </div>
+
+      <!-- ===== PANEL OPCIONES: DIVIDIR PDF ===== -->
+      <div id="sidebar-split" class="tool-sidebar hidden flex-col gap-4">
+        <div class="border-b border-stone-200 dark:border-zinc-800 pb-3">
+          <h2 class="font-bold text-base">Opciones de división</h2>
+          <p class="text-xs text-stone-500 dark:text-zinc-400 mt-0.5">
+            Haz clic en las páginas o escribe rangos personalizados.
+          </p>
+        </div>
+
+        <div class="flex items-center justify-between rounded-xl bg-stone-50 dark:bg-zinc-950 border border-stone-200/80 dark:border-zinc-800 px-3.5 py-2.5">
+          <span class="text-xs font-medium text-stone-600 dark:text-zinc-400">Seleccionadas</span>
+          <span id="split-stat-selected" class="text-sm font-extrabold tabular-nums text-brand-600 dark:text-brand-500">0 / 0</span>
+        </div>
+
+        <!-- Botones rápidos de selección -->
+        <div>
+          <span class="block text-xs font-semibold text-stone-700 dark:text-zinc-300 mb-2">Selección rápida</span>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="split-sel-all" type="button"
+              class="px-2.5 py-2 rounded-lg text-xs font-semibold border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors">
+              Seleccionar todas
+            </button>
+            <button id="split-sel-none" type="button"
+              class="px-2.5 py-2 rounded-lg text-xs font-semibold border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors">
+              Limpiar selección
+            </button>
+            <button id="split-sel-even" type="button"
+              class="px-2.5 py-2 rounded-lg text-xs font-semibold border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors">
+              Pares
+            </button>
+            <button id="split-sel-odd" type="button"
+              class="px-2.5 py-2 rounded-lg text-xs font-semibold border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors">
+              Impares
+            </button>
+          </div>
+        </div>
+
+        <!-- Rangos personalizados -->
+        <div>
+          <label for="split-range-input" class="block text-xs font-semibold text-stone-700 dark:text-zinc-300 mb-1.5">
+            Rangos personalizados
+          </label>
+          <input id="split-range-input" type="text" placeholder="Ej. 1-3, 5, 8-10"
+            class="w-full px-3 py-2 rounded-xl text-sm border border-stone-300 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-brand-500 font-mono" />
+          <p class="text-[11px] text-stone-500 dark:text-zinc-400 mt-1">
+            Sincronizado automáticamente con las miniaturas.
+          </p>
+        </div>
+
+        <!-- Modo de salida -->
+        <div class="space-y-2">
+          <span class="block text-xs font-semibold text-stone-700 dark:text-zinc-300">Modo de extracción</span>
+          <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-950/70 cursor-pointer hover:border-brand-500/60 transition-colors">
+            <input type="radio" name="split-mode" value="single" checked class="mt-0.5 accent-rose-600" />
+            <div>
+              <span class="block text-xs font-semibold">Un solo PDF</span>
+              <span class="block text-[11px] text-stone-500 dark:text-zinc-400">Extrae las páginas seleccionadas juntas.</span>
+            </div>
+          </label>
+          <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-950/70 cursor-pointer hover:border-brand-500/60 transition-colors">
+            <input type="radio" name="split-mode" value="individual" class="mt-0.5 accent-rose-600" />
+            <div>
+              <span class="block text-xs font-semibold">PDFs individuales</span>
+              <span class="block text-[11px] text-stone-500 dark:text-zinc-400">Descarga un archivo por cada página elegida.</span>
+            </div>
+          </label>
+        </div>
+
+        <button id="btn-action-split" type="button" disabled
+          class="w-full py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>Dividir y descargar</span>
+        </button>
+      </div>
+
+      <!-- ===== PANEL OPCIONES: ROTAR PDF ===== -->
+      <div id="sidebar-rotate" class="tool-sidebar hidden flex-col gap-4">
+        <div class="border-b border-stone-200 dark:border-zinc-800 pb-3">
+          <h2 class="font-bold text-base">Opciones de rotación</h2>
+          <p class="text-xs text-stone-500 dark:text-zinc-400 mt-0.5">
+            Rota páginas individuales en cada tarjeta o aplica un giro global.
+          </p>
+        </div>
+
+        <div class="flex items-center justify-between rounded-xl bg-stone-50 dark:bg-zinc-950 border border-stone-200/80 dark:border-zinc-800 px-3.5 py-2.5">
+          <span class="text-xs font-medium text-stone-600 dark:text-zinc-400">Páginas modificadas</span>
+          <span id="rotate-stat-modified" class="text-sm font-extrabold tabular-nums text-brand-600 dark:text-brand-500">0 / 0</span>
+        </div>
+
+        <!-- Controles globales de rotación -->
+        <div class="space-y-2">
+          <span class="block text-xs font-semibold text-stone-700 dark:text-zinc-300">Controles globales</span>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="rotate-all-left" type="button"
+              class="px-3 py-2.5 rounded-xl text-xs font-semibold border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+              </svg>
+              <span>Todas -90°</span>
+            </button>
+            <button id="rotate-all-right" type="button"
+              class="px-3 py-2.5 rounded-xl text-xs font-semibold border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-950 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors flex items-center justify-center gap-1.5">
+              <span>Todas +90°</span>
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 10H11a8 8 0 00-8 8v2m18-10l-6 6m6-6l-6-6" />
+              </svg>
+            </button>
+          </div>
+          <button id="rotate-reset-all" type="button"
+            class="w-full px-3 py-2 rounded-xl text-xs font-semibold border border-stone-200 dark:border-zinc-700 text-stone-600 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors">
+            Restablecer rotación
+          </button>
+        </div>
+
+        <button id="btn-action-rotate" type="button" disabled
+          class="w-full py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>Aplicar rotación y descargar PDF</span>
+        </button>
+      </div>
+
+      <!-- Nota de privacidad en la barra lateral -->
+      <div class="pt-3 border-t border-stone-200/80 dark:border-zinc-800/80 text-[11px] text-stone-500 dark:text-zinc-400 leading-relaxed flex items-start gap-2">
+        <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+        </svg>
+        <span>Tus documentos nunca se envían a Internet. El renderizado y la edición se ejecutan íntegramente en tu navegador.</span>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ===================== OVERLAY DE PROCESAMIENTO ===================== -->
+  <div id="processing-overlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-stone-950/50 backdrop-blur-sm p-4">
+    <div class="rounded-2xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 shadow-2xl px-7 py-6 max-w-sm w-full text-center">
+      <div class="w-11 h-11 rounded-full border-4 border-stone-200 dark:border-zinc-800 border-t-brand-600 animate-spin mx-auto mb-4"></div>
+      <h3 id="processing-title" class="font-bold text-base">Procesando PDF...</h3>
+      <p id="processing-subtitle" class="text-xs text-stone-500 dark:text-zinc-400 mt-1">Generando el documento en tu navegador.</p>
+    </div>
+  </div>
+
+  <!-- ===================== CONTENEDOR DE TOASTS ===================== -->
+  <div id="toast-container" aria-live="polite" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+  <!-- ===================== LÓGICA DE LA APLICACIÓN ===================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // Configurar worker de PDF.js
+      if (window.pdfjsLib) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+
+      // =========================================================================
+      // ESTADO GLOBAL DE LA APLICACIÓN
+      // =========================================================================
+      const state = {
+        activeTool: 'merge', // 'merge' | 'split' | 'rotate'
+        renderToken: 0,      // Token para cancelar renderizados obsoletos
+        draggedMergeIndex: null,
+
+        // Estado para Unir PDF / Mixto
+        merge: {
+          mode: 'pdf-only', // 'pdf-only' | 'mixed'
+          // Cada elemento: { id, kind: 'pdf'|'image'|'txt', extLabel, mimeType, name, size, pageCount, bytes?, textContent?, textPreview?, thumbCanvas?, objectUrl?, width?, height? }
+          files: [],
+        },
+
+        // Estado para Dividir PDF
+        split: {
+          // file: { name, size, pageCount, bytes: Uint8Array, pageCanvases: HTMLCanvasElement[] } | null
+          file: null,
+          selectedPages: new Set(), // 1-indexed
+        },
+
+        // Estado para Rotar PDF
+        rotate: {
+          // file: { name, size, pageCount, bytes: Uint8Array, pageCanvases: HTMLCanvasElement[] } | null
+          file: null,
+          rotations: [], // Ángulo añadido por página (0, 90, 180, 270)
+        },
+      };
+
+      // =========================================================================
+      // REFERENCIAS AL DOM
+      // =========================================================================
+      const dom = {
+        tabs: document.querySelectorAll('.tool-tab'),
+        sidebars: {
+          merge: document.getElementById('sidebar-merge'),
+          split: document.getElementById('sidebar-split'),
+          rotate: document.getElementById('sidebar-rotate'),
+        },
+        themeToggle: document.getElementById('theme-toggle'),
+        themeLabel: document.getElementById('theme-label'),
+        workspaceTitle: document.getElementById('workspace-title'),
+        workspaceSubtitle: document.getElementById('workspace-subtitle'),
+        workspaceTopActions: document.getElementById('workspace-top-actions'),
+        btnAddMore: document.getElementById('btn-add-more'),
+        btnAddMoreLabel: document.getElementById('btn-add-more-label'),
+        btnClearWorkspace: document.getElementById('btn-clear-workspace'),
+        mergeModeBar: document.getElementById('merge-mode-bar'),
+        mergeModeBtns: document.querySelectorAll('.merge-mode-btn'),
+        mergeFilterBanner: document.getElementById('merge-filter-banner'),
+        mergeFilterBannerText: document.getElementById('merge-filter-banner-text'),
+        btnFilterNonPdfConfirm: document.getElementById('btn-filter-nonpdf-confirm'),
+        btnFilterNonPdfCancel: document.getElementById('btn-filter-nonpdf-cancel'),
+        fileInput: document.getElementById('file-input'),
+        dropzone: document.getElementById('dropzone'),
+        dropzoneTitle: document.getElementById('dropzone-title'),
+        dropzoneDesc: document.getElementById('dropzone-desc'),
+        dropzoneBtnText: document.getElementById('dropzone-btn-text'),
+        renderProgress: document.getElementById('render-progress'),
+        renderProgressText: document.getElementById('render-progress-text'),
+        renderProgressPct: document.getElementById('render-progress-pct'),
+        renderProgressBar: document.getElementById('render-progress-bar'),
+        gridContainer: document.getElementById('grid-container'),
+        thumbnailGrid: document.getElementById('thumbnail-grid'),
+
+        // Merge controls
+        mergeStatFiles: document.getElementById('merge-stat-files'),
+        mergeStatPages: document.getElementById('merge-stat-pages'),
+        mergeLayoutOptions: document.getElementById('merge-layout-options'),
+        mergePageSize: document.getElementById('merge-page-size'),
+        mergePageMargin: document.getElementById('merge-page-margin'),
+        mergeFilename: document.getElementById('merge-filename'),
+        btnActionMerge: document.getElementById('btn-action-merge'),
+
+        // Split controls
+        splitStatSelected: document.getElementById('split-stat-selected'),
+        splitSelAll: document.getElementById('split-sel-all'),
+        splitSelNone: document.getElementById('split-sel-none'),
+        splitSelEven: document.getElementById('split-sel-even'),
+        splitSelOdd: document.getElementById('split-sel-odd'),
+        splitRangeInput: document.getElementById('split-range-input'),
+        btnActionSplit: document.getElementById('btn-action-split'),
+
+        // Rotate controls
+        rotateStatModified: document.getElementById('rotate-stat-modified'),
+        rotateAllLeft: document.getElementById('rotate-all-left'),
+        rotateAllRight: document.getElementById('rotate-all-right'),
+        rotateResetAll: document.getElementById('rotate-reset-all'),
+        btnActionRotate: document.getElementById('btn-action-rotate'),
+
+        // Overlays & Toasts
+        processingOverlay: document.getElementById('processing-overlay'),
+        processingTitle: document.getElementById('processing-title'),
+        processingSubtitle: document.getElementById('processing-subtitle'),
+        toastContainer: document.getElementById('toast-container'),
+      };
+
+      // Textos por herramienta
+      const TOOL_META = {
+        merge: {
+          title: 'Unir archivos PDF',
+          subtitle: 'Combina varios documentos PDF en el orden que prefieras sin subirlos a ningún servidor.',
+          dropTitle: 'Arrastra varios archivos PDF aquí',
+          dropDesc: 'Puedes subir múltiples archivos a la vez y reordenarlos antes de unirlos.',
+          dropBtn: 'Seleccionar archivos PDF',
+          addMore: 'Añadir más PDF',
+          multiple: true,
+        },
+        split: {
+          title: 'Dividir archivo PDF',
+          subtitle: 'Selecciona las páginas exactas que deseas extraer en un nuevo PDF o como archivos individuales.',
+          dropTitle: 'Arrastra un archivo PDF para dividir',
+          dropDesc: 'Visualiza todas sus páginas en miniatura y elige rangos o páginas sueltas.',
+          dropBtn: 'Seleccionar archivo PDF',
+          addMore: 'Cambiar archivo PDF',
+          multiple: false,
+        },
+        rotate: {
+          title: 'Rotar páginas de PDF',
+          subtitle: 'Corrige la orientación de páginas individuales o del documento completo con vista previa en vivo.',
+          dropTitle: 'Arrastra un archivo PDF para rotar',
+          dropDesc: 'Gira cada página 90° a la izquierda o derecha antes de guardar el archivo definitivo.',
+          dropBtn: 'Seleccionar archivo PDF',
+          addMore: 'Cambiar archivo PDF',
+          multiple: false,
+        },
+      };
+
+      // Constantes para formatos admitidos en modo Mixto
+      const MIXED_ACCEPT_ATTR =
+        '.pdf,application/pdf,.jpg,.jpeg,.png,.webp,.gif,.bmp,.svg,.txt,image/jpeg,image/png,image/webp,image/gif,image/bmp,image/svg+xml,text/plain';
+      const PDF_ONLY_ACCEPT_ATTR = '.pdf,application/pdf';
+
+      const EXT_BADGE_STYLES = {
+        PDF: 'bg-rose-100 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border-rose-200 dark:border-rose-800/70',
+        JPG: 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border-amber-200 dark:border-amber-800/70',
+        PNG: 'bg-sky-100 text-sky-800 dark:bg-sky-950/80 dark:text-sky-300 border-sky-200 dark:border-sky-800/70',
+        WEBP: 'bg-purple-100 text-purple-800 dark:bg-purple-950/80 dark:text-purple-300 border-purple-200 dark:border-purple-800/70',
+        GIF: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-950/80 dark:text-fuchsia-300 border-fuchsia-200 dark:border-fuchsia-800/70',
+        BMP: 'bg-teal-100 text-teal-800 dark:bg-teal-950/80 dark:text-teal-300 border-teal-200 dark:border-teal-800/70',
+        SVG: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/80 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70',
+        TXT: 'bg-stone-200 text-stone-800 dark:bg-zinc-800 dark:text-zinc-200 border-stone-300 dark:border-zinc-700',
+      };
+
+      // =========================================================================
+      // UTILIDADES GENERALES
+      // =========================================================================
+
+      /**
+       * Formatea bytes a un formato legible (KB, MB).
+       */
+      function formatBytes(bytes) {
+        if (!bytes || bytes === 0) return '0 B';
+        const units = ['B', 'KB', 'MB', 'GB'];
+        const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+        const val = bytes / Math.pow(1024, i);
+        return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+      }
+
+      /**
+       * Muestra una notificación tipo toast en la esquina inferior derecha.
+       */
+      function showToast(message, type = 'info') {
+        const colors = {
+          success: 'border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/90 text-emerald-900 dark:text-emerald-100',
+          error: 'border-rose-500/40 bg-rose-50 dark:bg-rose-950/90 text-rose-900 dark:text-rose-100',
+          warning: 'border-amber-500/40 bg-amber-50 dark:bg-amber-950/90 text-amber-900 dark:text-amber-100',
+          info: 'border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-stone-900 dark:text-zinc-100',
+        };
+
+        const icons = {
+          success: '<path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />',
+          error: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />',
+          warning: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />',
+          info: '<path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />',
+        };
+
+        const toast = document.createElement('div');
+        toast.className = `toast-enter pointer-events-auto rounded-xl border shadow-lg px-4 py-3 text-xs sm:text-sm font-medium flex items-start gap-2.5 ${colors[type] || colors.info}`;
+        toast.innerHTML = `
+          <svg class="w-4 h-4 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            ${icons[type] || icons.info}
+          </svg>
+          <span class="flex-1 leading-snug">${escapeHtml(message)}</span>
+        `;
+
+        dom.toastContainer.appendChild(toast);
+        setTimeout(() => {
+          toast.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(8px)';
+          setTimeout(() => toast.remove(), 260);
+        }, 4200);
+      }
+
+      /**
+       * Escapa caracteres HTML para evitar inyecciones al mostrar nombres de archivo.
+       */
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      /**
+       * Controla el overlay de procesamiento bloqueante.
+       */
+      function setProcessing(visible, title = 'Procesando PDF...', subtitle = 'Generando el documento en tu navegador.') {
+        dom.processingTitle.textContent = title;
+        dom.processingSubtitle.textContent = subtitle;
+        if (visible) {
+          dom.processingOverlay.classList.remove('hidden');
+          dom.processingOverlay.classList.add('flex');
+        } else {
+          dom.processingOverlay.classList.add('hidden');
+          dom.processingOverlay.classList.remove('flex');
+        }
+      }
+
+      /**
+       * Actualiza la barra de progreso de renderizado de miniaturas.
+       */
+      function setRenderProgress(visible, current = 0, total = 1, label = 'Renderizando vistas previas...') {
+        if (!visible) {
+          dom.renderProgress.classList.add('hidden');
+          return;
+        }
+        dom.renderProgress.classList.remove('hidden');
+        const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+        dom.renderProgressText.textContent = label;
+        dom.renderProgressPct.textContent = `${pct}%`;
+        dom.renderProgressBar.style.width = `${pct}%`;
+      }
+
+      /**
+       * Descarga un Uint8Array como archivo PDF.
+       */
+      function downloadPdfBytes(bytes, filename) {
+        const cleanName = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+        const blob = new Blob([bytes], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = cleanName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }
+
+      /**
+       * Clona el contenido de un canvas fuente a un nuevo canvas visible.
+       */
+      function createDisplayCanvas(sourceCanvas) {
+        const canvas = document.createElement('canvas');
+        canvas.width = sourceCanvas.width;
+        canvas.height = sourceCanvas.height;
+        canvas.className = 'thumb-canvas rounded shadow-sm border border-stone-200/80 dark:border-zinc-700/80 bg-white';
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(sourceCanvas, 0, 0);
+        return canvas;
+      }
+
+      /**
+       * Renderiza una página de un documento PDF.js a un canvas offscreen de alta nitidez.
+       */
+      async function renderPdfPageToCanvas(pdfDoc, pageNumber, targetWidth = 240) {
+        const page = await pdfDoc.getPage(pageNumber);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = Math.min(2, Math.max(0.25, targetWidth / baseViewport.width));
+        const viewport = page.getViewport({ scale });
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+
+        const ctx = canvas.getContext('2d', { alpha: false });
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        return canvas;
+      }
+
+      /**
+       * Valida y carga un archivo PDF en memoria, devolviendo sus bytes intactos y el documento PDF.js.
+       * IMPORTANTE: Se clona el buffer (.slice()) al pasarlo a PDF.js para evitar que el Web Worker lo desprenda.
+       */
+      async function loadAndValidatePdf(file) {
+        const isPdfType = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+        if (!isPdfType) {
+          throw new Error(`"${file.name}" no es un archivo PDF válido.`);
+        }
+
+        const arrayBuffer = await file.arrayBuffer();
+        const bytes = new Uint8Array(arrayBuffer);
+
+        // Validar cabecera básica %PDF
+        const header = String.fromCharCode(...bytes.slice(0, 5));
+        if (!header.startsWith('%PDF')) {
+          throw new Error(`"${file.name}" no parece tener una estructura PDF válida.`);
+        }
+
+        // Validar que pdf-lib pueda cargarlo (detecta encriptación)
+        try {
+          await PDFLib.PDFDocument.load(bytes);
+        } catch (err) {
+          if (err && /encrypted|password/i.test(err.message || '')) {
+            throw new Error(`"${file.name}" está protegido con contraseña y no puede editarse.`);
+          }
+          throw new Error(`No se pudo leer "${file.name}". El archivo podría estar dañado.`);
+        }
+
+        // Abrir con PDF.js usando una copia del buffer
+        try {
+          const loadingTask = pdfjsLib.getDocument({ data: bytes.slice() });
+          const pdfDoc = await loadingTask.promise;
+          return { bytes, pdfDoc, pageCount: pdfDoc.numPages };
+        } catch (err) {
+          if (err && err.name === 'PasswordException') {
+            throw new Error(`"${file.name}" está protegido con contraseña.`);
+          }
+          throw new Error(`Error al renderizar "${file.name}" con PDF.js.`);
+        }
+      }
+
+      /**
+       * Libera ObjectURLs creados para vistas previas de imágenes y evita fugas de memoria.
+       */
+      function revokeItemUrls(items) {
+        for (const item of items) {
+          if (item && item.objectUrl) {
+            URL.revokeObjectURL(item.objectUrl);
+            item.objectUrl = null;
+          }
+        }
+      }
+
+      /**
+       * Detecta el tipo de archivo (pdf, image, txt o unsupported) y su etiqueta de badge.
+       */
+      function detectFileKind(file) {
+        const name = (file.name || '').toLowerCase();
+        const type = (file.type || '').toLowerCase();
+
+        if (type === 'application/pdf' || name.endsWith('.pdf')) {
+          return { kind: 'pdf', extLabel: 'PDF' };
+        }
+        if (type === 'image/jpeg' || name.endsWith('.jpg') || name.endsWith('.jpeg')) {
+          return { kind: 'image', extLabel: 'JPG' };
+        }
+        if (type === 'image/png' || name.endsWith('.png')) {
+          return { kind: 'image', extLabel: 'PNG' };
+        }
+        if (type === 'image/webp' || name.endsWith('.webp')) {
+          return { kind: 'image', extLabel: 'WEBP' };
+        }
+        if (type === 'image/gif' || name.endsWith('.gif')) {
+          return { kind: 'image', extLabel: 'GIF' };
+        }
+        if (type === 'image/bmp' || name.endsWith('.bmp')) {
+          return { kind: 'image', extLabel: 'BMP' };
+        }
+        if (type === 'image/svg+xml' || name.endsWith('.svg')) {
+          return { kind: 'image', extLabel: 'SVG' };
+        }
+        if (type === 'text/plain' || name.endsWith('.txt')) {
+          return { kind: 'txt', extLabel: 'TXT' };
+        }
+        return { kind: 'unsupported', extLabel: 'ARCHIVO' };
+      }
+
+      /**
+       * Carga y valida un archivo de imagen, devolviendo bytes, ObjectURL y dimensiones naturales.
+       */
+      async function loadImageFile(file, extLabel) {
+        const arrayBuffer = await file.arrayBuffer();
+        const bytes = new Uint8Array(arrayBuffer);
+        const blob = new Blob([bytes], { type: file.type || (extLabel === 'SVG' ? 'image/svg+xml' : 'image/*') });
+        const objectUrl = URL.createObjectURL(blob);
+
+        try {
+          const dims = await new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => {
+              const w = img.naturalWidth || img.width || 800;
+              const h = img.naturalHeight || img.height || 600;
+              resolve({ width: w, height: h });
+            };
+            img.onerror = () => reject(new Error(`No se pudo decodificar la imagen "${file.name}".`));
+            img.src = objectUrl;
+          });
+          return { bytes, objectUrl, width: dims.width, height: dims.height };
+        } catch (err) {
+          URL.revokeObjectURL(objectUrl);
+          throw err;
+        }
+      }
+
+      /**
+       * Convierte cualquier imagen (WebP, GIF, BMP, SVG o JPG/PNG problemático) a PNG bytes usando un <canvas> oculto.
+       */
+      async function rasterizeImageToPngBytes(item) {
+        const blob = new Blob([item.bytes], {
+          type: item.mimeType || (item.extLabel === 'SVG' ? 'image/svg+xml' : 'image/png'),
+        });
+        const tempUrl = URL.createObjectURL(blob);
+
+        try {
+          const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error(`No se pudo convertir "${item.name}" a PNG.`));
+            el.src = tempUrl;
+          });
+
+          // Para SVG sin dimensiones fijas, garantizar una resolución nítida
+          let w = img.naturalWidth || img.width || 1200;
+          let h = img.naturalHeight || img.height || 900;
+          if (item.extLabel === 'SVG' && Math.max(w, h) < 1000) {
+            const scale = 1200 / Math.max(w, h);
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, w);
+          canvas.height = Math.max(1, h);
+          const ctx = canvas.getContext('2d');
+
+          // Preservar transparencia en PNG/WebP/SVG/GIF; para BMP usar fondo blanco
+          if (item.extLabel === 'BMP') {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          const pngBlob = await new Promise((resolve, reject) => {
+            canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Error al exportar PNG.'))), 'image/png');
+          });
+          return new Uint8Array(await pngBlob.arrayBuffer());
+        } finally {
+          URL.revokeObjectURL(tempUrl);
+        }
+      }
+
+      /**
+       * Sanitiza texto para StandardFonts.Helvetica (WinAnsi) evitando errores con caracteres no soportados.
+       */
+      function sanitizeForWinAnsi(text) {
+        return text
+          .replace(/\r\n/g, '\n')
+          .replace(/\r/g, '\n')
+          .replace(/\t/g, '    ')
+          .replace(/[^\x20-\x7E\xA0-\xFF\n]/g, '?');
+      }
+
+      /**
+       * Divide un texto en líneas ajustadas al ancho máximo (word-wrap) usando métricas reales de la fuente.
+       */
+      function wrapTextLines(text, font, fontSize, maxWidth) {
+        const safeText = sanitizeForWinAnsi(text);
+        const paragraphs = safeText.split('\n');
+        const lines = [];
+
+        for (const para of paragraphs) {
+          if (para.trim() === '') {
+            lines.push('');
+            continue;
+          }
+          const words = para.split(' ');
+          let currentLine = '';
+
+          for (const word of words) {
+            const candidate = currentLine ? `${currentLine} ${word}` : word;
+            if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
+              currentLine = candidate;
+            } else {
+              if (currentLine) lines.push(currentLine);
+              // Si una palabra individual supera el ancho máximo, dividirla por caracteres
+              if (font.widthOfTextAtSize(word, fontSize) > maxWidth) {
+                let chunk = '';
+                for (const ch of word) {
+                  if (font.widthOfTextAtSize(chunk + ch, fontSize) <= maxWidth) {
+                    chunk += ch;
+                  } else {
+                    if (chunk) lines.push(chunk);
+                    chunk = ch;
+                  }
+                }
+                currentLine = chunk;
+              } else {
+                currentLine = word;
+              }
+            }
+          }
+          if (currentLine) lines.push(currentLine);
+        }
+        return lines;
+      }
+
+      /**
+       * Agrega una imagen al PDF destino respetando el tamaño de página y margen seleccionados.
+       */
+      async function addImageFilePage(mergedPdf, item, pageSizeOpt, marginPt) {
+        let embeddedImage = null;
+
+        // Intentar embed directo para JPG / PNG; si falla o es otro formato, convertir vía <canvas>
+        if (item.extLabel === 'JPG') {
+          try {
+            embeddedImage = await mergedPdf.embedJpg(item.bytes);
+          } catch (e) {
+            const pngBytes = await rasterizeImageToPngBytes(item);
+            embeddedImage = await mergedPdf.embedPng(pngBytes);
+          }
+        } else if (item.extLabel === 'PNG') {
+          try {
+            embeddedImage = await mergedPdf.embedPng(item.bytes);
+          } catch (e) {
+            const pngBytes = await rasterizeImageToPngBytes(item);
+            embeddedImage = await mergedPdf.embedPng(pngBytes);
+          }
+        } else {
+          const pngBytes = await rasterizeImageToPngBytes(item);
+          embeddedImage = await mergedPdf.embedPng(pngBytes);
+        }
+
+        const imgW = embeddedImage.width;
+        const imgH = embeddedImage.height;
+        const isLandscape = imgW > imgH;
+
+        let pageW;
+        let pageH;
+        if (pageSizeOpt === 'exact') {
+          pageW = imgW + marginPt * 2;
+          pageH = imgH + marginPt * 2;
+        } else {
+          // A4: 595.28 x 841.89 pt | Carta: 612 x 792 pt
+          const baseW = pageSizeOpt === 'letter' ? 612 : 595.28;
+          const baseH = pageSizeOpt === 'letter' ? 792 : 841.89;
+          pageW = isLandscape ? baseH : baseW;
+          pageH = isLandscape ? baseW : baseH;
+        }
+
+        const page = mergedPdf.addPage([pageW, pageH]);
+        const availW = Math.max(10, pageW - marginPt * 2);
+        const availH = Math.max(10, pageH - marginPt * 2);
+        const scale = Math.min(availW / imgW, availH / imgH);
+        const drawW = imgW * scale;
+        const drawH = imgH * scale;
+        const x = (pageW - drawW) / 2;
+        const y = (pageH - drawH) / 2;
+
+        page.drawImage(embeddedImage, { x, y, width: drawW, height: drawH });
+      }
+
+      /**
+       * Agrega un archivo de texto plano (.txt) como páginas A4/Carta con ajuste de líneas y saltos de página.
+       */
+      async function addTextFilePages(mergedPdf, textContent, pageSizeOpt, marginPt) {
+        const font = await mergedPdf.embedFont(PDFLib.StandardFonts.Helvetica);
+        const pageW = pageSizeOpt === 'letter' ? 612 : 595.28;
+        const pageH = pageSizeOpt === 'letter' ? 792 : 841.89;
+        const effectiveMargin = Math.max(36, marginPt);
+        const fontSize = 11;
+        const lineHeight = 16;
+        const maxWidth = pageW - effectiveMargin * 2;
+
+        const lines = wrapTextLines(textContent || '', font, fontSize, maxWidth);
+        if (lines.length === 0) lines.push('');
+
+        let page = mergedPdf.addPage([pageW, pageH]);
+        let cursorY = pageH - effectiveMargin - fontSize;
+
+        for (const line of lines) {
+          if (cursorY < effectiveMargin) {
+            page = mergedPdf.addPage([pageW, pageH]);
+            cursorY = pageH - effectiveMargin - fontSize;
+          }
+          if (line.length > 0) {
+            page.drawText(line, {
+              x: effectiveMargin,
+              y: cursorY,
+              size: fontSize,
+              font,
+              color: PDFLib.rgb(0.1, 0.1, 0.1),
+            });
+          }
+          cursorY -= lineHeight;
+        }
+      }
+
+      // =========================================================================
+      // TEMA CLARO / OSCURO
+      // =========================================================================
+      function updateThemeLabel() {
+        const isDark = document.documentElement.classList.contains('dark');
+        dom.themeLabel.textContent = isDark ? 'Claro' : 'Oscuro';
+      }
+
+      dom.themeToggle.addEventListener('click', () => {
+        const isDark = document.documentElement.classList.toggle('dark');
+        try {
+          localStorage.setItem('pdf-local-studio-theme', isDark ? 'dark' : 'light');
+        } catch (e) {
+          // Ignorar errores de almacenamiento
+        }
+        updateThemeLabel();
+      });
+      updateThemeLabel();
+
+      // =========================================================================
+      // CAMBIO DE HERRAMIENTA (PESTAÑAS) Y MODO DE UNIÓN
+      // =========================================================================
+      function syncMergeModeUI() {
+        const isMixed = state.merge.mode === 'mixed';
+
+        // Estilos del segmented control
+        dom.mergeModeBtns.forEach((btn) => {
+          const active = btn.dataset.mergeMode === state.merge.mode;
+          btn.setAttribute('aria-selected', String(active));
+          btn.classList.toggle('bg-white', active);
+          btn.classList.toggle('dark:bg-zinc-800', active);
+          btn.classList.toggle('text-brand-600', active);
+          btn.classList.toggle('dark:text-white', active);
+          btn.classList.toggle('shadow-sm', active);
+          btn.classList.toggle('text-stone-600', !active);
+          btn.classList.toggle('dark:text-zinc-400', !active);
+          btn.classList.toggle('hover:text-stone-900', !active);
+          btn.classList.toggle('dark:hover:text-zinc-200', !active);
+        });
+
+        // Visibilidad de opciones de maquetación en barra lateral
+        if (isMixed) {
+          dom.mergeLayoutOptions.classList.remove('hidden');
+          dom.mergeLayoutOptions.classList.add('flex');
+        } else {
+          dom.mergeLayoutOptions.classList.add('hidden');
+          dom.mergeLayoutOptions.classList.remove('flex');
+        }
+
+        // Si estamos en la herramienta Unir, actualizar textos y accept del fileInput
+        if (state.activeTool === 'merge') {
+          dom.fileInput.accept = isMixed ? MIXED_ACCEPT_ATTR : PDF_ONLY_ACCEPT_ATTR;
+          dom.workspaceTitle.textContent = isMixed
+            ? 'Unir PDF, Imágenes y Texto'
+            : 'Unir archivos PDF';
+          dom.workspaceSubtitle.textContent = isMixed
+            ? 'Combina PDFs, imágenes (JPG, PNG, WebP, GIF, BMP, SVG) y archivos .txt en un solo documento PDF.'
+            : 'Combina varios documentos PDF en el orden que prefieras sin subirlos a ningún servidor.';
+          dom.dropzoneTitle.textContent = isMixed
+            ? 'Arrastra PDFs, imágenes o archivos .txt aquí'
+            : 'Arrastra varios archivos PDF aquí';
+          dom.dropzoneDesc.textContent = isMixed
+            ? 'Soporta PDF, JPG, PNG, WebP, GIF, BMP, SVG y TXT. Todo se convierte y une localmente en tu navegador.'
+            : 'Puedes subir múltiples archivos PDF a la vez y reordenarlos antes de unirlos.';
+          dom.dropzoneBtnText.textContent = isMixed
+            ? 'Seleccionar PDFs, imágenes o TXT'
+            : 'Seleccionar archivos PDF';
+          dom.btnAddMoreLabel.textContent = isMixed ? 'Añadir más archivos' : 'Añadir más PDF';
+        }
+      }
+
+      function requestMergeModeChange(targetMode) {
+        if (state.merge.mode === targetMode) return;
+
+        // Si cambia de Mixto -> Solo PDF y existen archivos no-PDF, mostrar banner de confirmación
+        if (targetMode === 'pdf-only') {
+          const nonPdfCount = state.merge.files.filter((f) => f.kind !== 'pdf').length;
+          if (nonPdfCount > 0) {
+            dom.mergeFilterBannerText.textContent =
+              nonPdfCount === 1
+                ? 'Tienes 1 archivo que no es PDF en tu lista. ¿Deseas quitarlo para cambiar al modo "Solo PDF"?'
+                : `Tienes ${nonPdfCount} archivos que no son PDF en tu lista. ¿Deseas quitarlos para cambiar al modo "Solo PDF"?`;
+            dom.mergeFilterBanner.classList.remove('hidden');
+            return;
+          }
+        }
+
+        dom.mergeFilterBanner.classList.add('hidden');
+        state.merge.mode = targetMode;
+        syncMergeModeUI();
+        updateMergeSidebar();
+        showToast(
+          targetMode === 'mixed'
+            ? 'Modo Mixto activado: ahora puedes añadir imágenes y archivos .txt junto a tus PDFs.'
+            : 'Modo Solo PDF activado.',
+          'info'
+        );
+      }
+
+      dom.mergeModeBtns.forEach((btn) => {
+        btn.addEventListener('click', () => requestMergeModeChange(btn.dataset.mergeMode));
+      });
+
+      dom.btnFilterNonPdfConfirm.addEventListener('click', () => {
+        const removed = state.merge.files.filter((f) => f.kind !== 'pdf');
+        revokeItemUrls(removed);
+        state.merge.files = state.merge.files.filter((f) => f.kind === 'pdf');
+        state.merge.mode = 'pdf-only';
+        dom.mergeFilterBanner.classList.add('hidden');
+        syncMergeModeUI();
+        renderWorkspace();
+        showToast(
+          `Se quitaron ${removed.length} archivo(s) no-PDF y se activó el modo Solo PDF.`,
+          'info'
+        );
+      });
+
+      dom.btnFilterNonPdfCancel.addEventListener('click', () => {
+        dom.mergeFilterBanner.classList.add('hidden');
+      });
+
+      function switchTool(tool) {
+        if (!TOOL_META[tool]) return;
+        state.activeTool = tool;
+        state.renderToken++; // Cancelar cualquier progreso pendiente en pantalla
+        setRenderProgress(false);
+
+        const meta = TOOL_META[tool];
+        dom.workspaceTitle.textContent = meta.title;
+        dom.workspaceSubtitle.textContent = meta.subtitle;
+        dom.dropzoneTitle.textContent = meta.dropTitle;
+        dom.dropzoneDesc.textContent = meta.dropDesc;
+        dom.dropzoneBtnText.textContent = meta.dropBtn;
+        dom.btnAddMoreLabel.textContent = meta.addMore;
+        dom.fileInput.multiple = meta.multiple;
+        dom.fileInput.accept = PDF_ONLY_ACCEPT_ATTR;
+
+        // Mostrar barra de modo solo en la herramienta Unir
+        dom.mergeModeBar.classList.toggle('hidden', tool !== 'merge');
+        if (tool === 'merge') {
+          syncMergeModeUI();
+        } else {
+          dom.mergeFilterBanner.classList.add('hidden');
+        }
+
+        // Actualizar estilos de pestañas
+        dom.tabs.forEach((tab) => {
+          const active = tab.dataset.tool === tool;
+          tab.classList.toggle('bg-white', active);
+          tab.classList.toggle('dark:bg-zinc-800', active);
+          tab.classList.toggle('text-brand-600', active);
+          tab.classList.toggle('dark:text-white', active);
+          tab.classList.toggle('shadow-sm', active);
+          tab.classList.toggle('text-stone-600', !active);
+          tab.classList.toggle('dark:text-zinc-400', !active);
+          tab.classList.toggle('hover:text-stone-900', !active);
+          tab.classList.toggle('dark:hover:text-zinc-200', !active);
+        });
+
+        // Mostrar panel lateral correspondiente
+        Object.entries(dom.sidebars).forEach(([key, el]) => {
+          if (key === tool) {
+            el.classList.remove('hidden');
+            el.classList.add('flex');
+          } else {
+            el.classList.add('hidden');
+            el.classList.remove('flex');
+          }
+        });
+
+        renderWorkspace();
+      }
+
+      dom.tabs.forEach((tab) => {
+        tab.addEventListener('click', () => switchTool(tab.dataset.tool));
+      });
+
+      // =========================================================================
+      // RENDERIZADO DEL ESPACIO DE TRABAJO SEGÚN HERRAMIENTA ACTIVA
+      // =========================================================================
+      function renderWorkspace() {
+        dom.thumbnailGrid.innerHTML = '';
+
+        if (state.activeTool === 'merge') {
+          const hasFiles = state.merge.files.length > 0;
+          toggleWorkspaceEmptyState(!hasFiles);
+          if (hasFiles) renderMergeGrid();
+          updateMergeSidebar();
+        } else if (state.activeTool === 'split') {
+          const hasFile = Boolean(state.split.file);
+          toggleWorkspaceEmptyState(!hasFile);
+          if (hasFile) renderSplitGrid();
+          updateSplitSidebar(true);
+        } else if (state.activeTool === 'rotate') {
+          const hasFile = Boolean(state.rotate.file);
+          toggleWorkspaceEmptyState(!hasFile);
+          if (hasFile) renderRotateGrid();
+          updateRotateSidebar();
+        }
+      }
+
+      function toggleWorkspaceEmptyState(isEmpty) {
+        dom.dropzone.classList.toggle('hidden', !isEmpty);
+        dom.gridContainer.classList.toggle('hidden', isEmpty);
+        dom.workspaceTopActions.classList.toggle('hidden', isEmpty);
+      }
+
+      // =========================================================================
+      // CARGA DE ARCHIVOS (CLICK Y DRAG & DROP)
+      // =========================================================================
+      dom.dropzone.addEventListener('click', () => dom.fileInput.click());
+      dom.btnAddMore.addEventListener('click', () => dom.fileInput.click());
+
+      dom.fileInput.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        dom.fileInput.value = '';
+        if (files.length > 0) {
+          await handleIncomingFiles(files);
+        }
+      });
+
+      // Drag & Drop externo en dropzone y gridContainer
+      [dom.dropzone, dom.gridContainer].forEach((zone) => {
+        zone.addEventListener('dragover', (e) => {
+          // Solo activar si el usuario está arrastrando archivos externos (no reordenando tarjetas)
+          if (state.draggedMergeIndex !== null) return;
+          if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) {
+            e.preventDefault();
+            zone.classList.add('dropzone-active');
+          }
+        });
+
+        zone.addEventListener('dragleave', (e) => {
+          if (!zone.contains(e.relatedTarget)) {
+            zone.classList.remove('dropzone-active');
+          }
+        });
+
+        zone.addEventListener('drop', async (e) => {
+          zone.classList.remove('dropzone-active');
+          if (state.draggedMergeIndex !== null) return;
+          const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+          if (files.length > 0) {
+            e.preventDefault();
+            await handleIncomingFiles(files);
+          }
+        });
+      });
+
+      dom.btnClearWorkspace.addEventListener('click', () => {
+        state.renderToken++;
+        setRenderProgress(false);
+        if (state.activeTool === 'merge') {
+          revokeItemUrls(state.merge.files);
+          state.merge.files = [];
+          dom.mergeFilterBanner.classList.add('hidden');
+        } else if (state.activeTool === 'split') {
+          state.split.file = null;
+          state.split.selectedPages.clear();
+          dom.splitRangeInput.value = '';
+        } else if (state.activeTool === 'rotate') {
+          state.rotate.file = null;
+          state.rotate.rotations = [];
+        }
+        renderWorkspace();
+        showToast('Área de trabajo limpiada.', 'info');
+      });
+
+      async function handleIncomingFiles(files) {
+        if (state.activeTool === 'merge') {
+          await loadFilesForMerge(files);
+        } else if (state.activeTool === 'split') {
+          if (files.length > 1) {
+            showToast('En "Dividir PDF" se carga un archivo a la vez. Se usará el primero.', 'warning');
+          }
+          await loadFileForSplitOrRotate(files[0], 'split');
+        } else if (state.activeTool === 'rotate') {
+          if (files.length > 1) {
+            showToast('En "Rotar PDF" se carga un archivo a la vez. Se usará el primero.', 'warning');
+          }
+          await loadFileForSplitOrRotate(files[0], 'rotate');
+        }
+      }
+
+      // =========================================================================
+      // HERRAMIENTA 1: UNIR PDF / MIXTO
+      // =========================================================================
+      async function loadFilesForMerge(files) {
+        const token = ++state.renderToken;
+        let added = 0;
+        let rejectedNonPdfInPdfMode = 0;
+
+        setRenderProgress(true, 0, files.length, 'Cargando archivos...');
+
+        for (let i = 0; i < files.length; i++) {
+          if (token !== state.renderToken) return;
+          const file = files[i];
+          const { kind, extLabel } = detectFileKind(file);
+
+          try {
+            if (state.merge.mode === 'pdf-only' && kind !== 'pdf') {
+              rejectedNonPdfInPdfMode++;
+              continue;
+            }
+
+            if (kind === 'pdf') {
+              const { bytes, pdfDoc, pageCount } = await loadAndValidatePdf(file);
+              const thumbCanvas = await renderPdfPageToCanvas(pdfDoc, 1, 240);
+              await pdfDoc.destroy();
+              if (token !== state.renderToken) return;
+
+              state.merge.files.push({
+                id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                kind: 'pdf',
+                extLabel: 'PDF',
+                mimeType: 'application/pdf',
+                name: file.name,
+                size: file.size,
+                pageCount,
+                bytes,
+                thumbCanvas,
+              });
+              added++;
+            } else if (kind === 'image') {
+              const { bytes, objectUrl, width, height } = await loadImageFile(file, extLabel);
+              if (token !== state.renderToken) {
+                URL.revokeObjectURL(objectUrl);
+                return;
+              }
+
+              state.merge.files.push({
+                id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                kind: 'image',
+                extLabel,
+                mimeType: file.type,
+                name: file.name,
+                size: file.size,
+                pageCount: 1,
+                bytes,
+                objectUrl,
+                width,
+                height,
+              });
+              added++;
+            } else if (kind === 'txt') {
+              const textContent = await file.text();
+              if (token !== state.renderToken) return;
+              const estPages = Math.max(1, Math.ceil((textContent.length || 1) / 2800));
+              const previewLines = textContent
+                .replace(/\r\n/g, '\n')
+                .split('\n')
+                .slice(0, 8)
+                .join('\n')
+                .slice(0, 320);
+
+              state.merge.files.push({
+                id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                kind: 'txt',
+                extLabel: 'TXT',
+                mimeType: 'text/plain',
+                name: file.name,
+                size: file.size,
+                pageCount: estPages,
+                textContent,
+                textPreview: previewLines || '(Archivo de texto vacío)',
+              });
+              added++;
+            } else {
+              showToast(`Formato no soportado: "${file.name}".`, 'error');
+            }
+          } catch (err) {
+            showToast(err.message || `Error al cargar "${file.name}"`, 'error');
+          }
+
+          setRenderProgress(true, i + 1, files.length, `Procesando ${i + 1} de ${files.length} archivos...`);
+        }
+
+        setRenderProgress(false);
+        renderWorkspace();
+
+        if (rejectedNonPdfInPdfMode > 0) {
+          showToast(
+            'Estás en modo "Solo PDF". Activa el modo "Mixto (PDF + Imágenes y más)" para unir imágenes u otros formatos.',
+            'warning'
+          );
+        }
+
+        if (added > 0) {
+          showToast(
+            added === 1 ? '1 archivo añadido a la lista.' : `${added} archivos añadidos a la lista.`,
+            'success'
+          );
+        }
+      }
+
+      function renderMergeGrid() {
+        dom.thumbnailGrid.innerHTML = '';
+
+        state.merge.files.forEach((item, index) => {
+          const card = document.createElement('article');
+          card.draggable = true;
+          card.dataset.index = index;
+          card.className =
+            'group relative rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3 flex flex-col gap-2.5 shadow-sm hover:shadow-md transition-all cursor-grab active:cursor-grabbing select-none';
+
+          const badgeClass = EXT_BADGE_STYLES[item.extLabel] || EXT_BADGE_STYLES.TXT;
+
+          // Número de orden + badge de tipo + botón eliminar
+          const topBar = document.createElement('div');
+          topBar.className = 'flex items-center justify-between gap-2';
+          topBar.innerHTML = `
+            <div class="flex items-center gap-1.5">
+              <span class="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-stone-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-bold tabular-nums">
+                ${index + 1}
+              </span>
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wider border ${badgeClass}">
+                ${escapeHtml(item.extLabel)}
+              </span>
+            </div>
+            <button type="button" title="Eliminar archivo" class="btn-remove p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          `;
+
+          // Contenedor de miniatura según tipo de archivo
+          const previewWrap = document.createElement('div');
+          previewWrap.className =
+            'h-44 rounded-lg bg-stone-100 dark:bg-zinc-950/80 border border-stone-200/70 dark:border-zinc-800 p-2 flex items-center justify-center overflow-hidden';
+
+          if (item.kind === 'pdf' && item.thumbCanvas) {
+            previewWrap.appendChild(createDisplayCanvas(item.thumbCanvas));
+          } else if (item.kind === 'image' && item.objectUrl) {
+            const imgEl = document.createElement('img');
+            imgEl.src = item.objectUrl;
+            imgEl.alt = item.name;
+            imgEl.draggable = false;
+            imgEl.className =
+              'max-w-full max-h-full w-auto h-auto object-contain rounded shadow-sm border border-stone-200/80 dark:border-zinc-700/80 bg-white';
+            previewWrap.appendChild(imgEl);
+          } else if (item.kind === 'txt') {
+            const txtBox = document.createElement('div');
+            txtBox.className =
+              'w-full h-full rounded bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 p-2.5 text-[10px] leading-relaxed font-mono text-stone-600 dark:text-zinc-300 overflow-hidden whitespace-pre-wrap break-words shadow-inner';
+            txtBox.textContent = item.textPreview || '';
+            previewWrap.appendChild(txtBox);
+          }
+
+          // Metadatos
+          const metaDiv = document.createElement('div');
+          metaDiv.className = 'min-w-0';
+          const pageLabel =
+            item.kind === 'txt'
+              ? `~${item.pageCount} ${item.pageCount === 1 ? 'pág.' : 'págs.'}`
+              : `${item.pageCount} ${item.pageCount === 1 ? 'página' : 'páginas'}`;
+          metaDiv.innerHTML = `
+            <p class="text-xs font-semibold truncate" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</p>
+            <p class="text-[11px] text-stone-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+              ${pageLabel} · ${formatBytes(item.size)}
+            </p>
+          `;
+
+          // Botones de reordenar (Subir / Bajar)
+          const controls = document.createElement('div');
+          controls.className = 'grid grid-cols-2 gap-1.5 pt-1 border-t border-stone-100 dark:border-zinc-800';
+          controls.innerHTML = `
+            <button type="button" class="btn-move-up py-1.5 rounded-lg text-xs font-semibold border border-stone-200 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-1" ${index === 0 ? 'disabled' : ''}>
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+              <span>Subir</span>
+            </button>
+            <button type="button" class="btn-move-down py-1.5 rounded-lg text-xs font-semibold border border-stone-200 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800 disabled:opacity-35 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-1" ${index === state.merge.files.length - 1 ? 'disabled' : ''}>
+              <span>Bajar</span>
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          `;
+
+          // Eventos de botones
+          topBar.querySelector('.btn-remove').addEventListener('click', (e) => {
+            e.stopPropagation();
+            const [removed] = state.merge.files.splice(index, 1);
+            revokeItemUrls([removed]);
+            renderWorkspace();
+          });
+
+          controls.querySelector('.btn-move-up').addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (index > 0) {
+              const [moved] = state.merge.files.splice(index, 1);
+              state.merge.files.splice(index - 1, 0, moved);
+              renderWorkspace();
+            }
+          });
+
+          controls.querySelector('.btn-move-down').addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (index < state.merge.files.length - 1) {
+              const [moved] = state.merge.files.splice(index, 1);
+              state.merge.files.splice(index + 1, 0, moved);
+              renderWorkspace();
+            }
+          });
+
+          // Eventos Drag & Drop para reordenar
+          card.addEventListener('dragstart', (e) => {
+            state.draggedMergeIndex = index;
+            card.classList.add('card-dragging');
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', String(index));
+          });
+
+          card.addEventListener('dragend', () => {
+            state.draggedMergeIndex = null;
+            card.classList.remove('card-dragging');
+            document.querySelectorAll('.card-drag-over').forEach((el) => el.classList.remove('card-drag-over'));
+          });
+
+          card.addEventListener('dragover', (e) => {
+            if (state.draggedMergeIndex === null || state.draggedMergeIndex === index) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            card.classList.add('card-drag-over');
+          });
+
+          card.addEventListener('dragleave', () => {
+            card.classList.remove('card-drag-over');
+          });
+
+          card.addEventListener('drop', (e) => {
+            if (state.draggedMergeIndex === null) return;
+            e.preventDefault();
+            e.stopPropagation();
+            card.classList.remove('card-drag-over');
+
+            const fromIdx = state.draggedMergeIndex;
+            const toIdx = index;
+            state.draggedMergeIndex = null;
+
+            if (fromIdx !== toIdx) {
+              const [moved] = state.merge.files.splice(fromIdx, 1);
+              state.merge.files.splice(toIdx, 0, moved);
+              renderWorkspace();
+            }
+          });
+
+          card.append(topBar, previewWrap, metaDiv, controls);
+          dom.thumbnailGrid.appendChild(card);
+        });
+      }
+
+      function updateMergeSidebar() {
+        const count = state.merge.files.length;
+        const totalPages = state.merge.files.reduce((acc, f) => acc + f.pageCount, 0);
+        dom.mergeStatFiles.textContent = String(count);
+        dom.mergeStatPages.textContent = String(totalPages);
+
+        // En modo Mixto permitimos convertir/unir desde 1 archivo (ej. imagen o TXT a PDF); en Solo PDF desde 2
+        const minRequired = state.merge.mode === 'mixed' ? 1 : 2;
+        dom.btnActionMerge.disabled = count < minRequired;
+      }
+
+      dom.btnActionMerge.addEventListener('click', async () => {
+        const minRequired = state.merge.mode === 'mixed' ? 1 : 2;
+        if (state.merge.files.length < minRequired) {
+          showToast(
+            state.merge.mode === 'mixed'
+              ? 'Añade al menos 1 archivo para generar el PDF.'
+              : 'Añade al menos 2 archivos PDF para unir.',
+            'warning'
+          );
+          return;
+        }
+
+        const pageSizeOpt = dom.mergePageSize.value || 'a4';
+        const marginPt = parseInt(dom.mergePageMargin.value, 10) || 0;
+
+        setProcessing(
+          true,
+          'Generando PDF...',
+          `Procesando ${state.merge.files.length} archivo(s) localmente en tu navegador.`
+        );
+        try {
+          const mergedPdf = await PDFLib.PDFDocument.create();
+
+          for (let i = 0; i < state.merge.files.length; i++) {
+            const item = state.merge.files[i];
+            dom.processingSubtitle.textContent = `Procesando ${i + 1} de ${state.merge.files.length}: ${item.name}`;
+
+            if (item.kind === 'pdf') {
+              const srcDoc = await PDFLib.PDFDocument.load(item.bytes);
+              const indices = srcDoc.getPageIndices();
+              const copiedPages = await mergedPdf.copyPages(srcDoc, indices);
+              copiedPages.forEach((p) => mergedPdf.addPage(p));
+            } else if (item.kind === 'image') {
+              await addImageFilePage(mergedPdf, item, pageSizeOpt, marginPt);
+            } else if (item.kind === 'txt') {
+              await addTextFilePages(mergedPdf, item.textContent, pageSizeOpt, marginPt);
+            }
+          }
+
+          const mergedBytes = await mergedPdf.save();
+          const outName = (dom.mergeFilename.value || 'documento-unido.pdf').trim();
+          downloadPdfBytes(mergedBytes, outName);
+          showToast('¡PDF generado y descargado con éxito!', 'success');
+        } catch (err) {
+          console.error(err);
+          showToast(err.message || 'Ocurrió un error al unir los archivos.', 'error');
+        } finally {
+          setProcessing(false);
+        }
+      });
+
+      // =========================================================================
+      // CARGA COMPARTIDA PARA DIVIDIR PDF Y ROTAR PDF (TODAS LAS PÁGINAS)
+      // =========================================================================
+      async function loadFileForSplitOrRotate(file, targetTool) {
+        const token = ++state.renderToken;
+        setRenderProgress(true, 0, 1, `Abriendo "${file.name}"...`);
+
+        try {
+          const { bytes, pdfDoc, pageCount } = await loadAndValidatePdf(file);
+          const pageCanvases = [];
+
+          for (let pageNum = 1; pageNum <= pageCount; pageNum++) {
+            if (token !== state.renderToken) {
+              await pdfDoc.destroy();
+              return;
+            }
+            const canvas = await renderPdfPageToCanvas(pdfDoc, pageNum, 240);
+            pageCanvases.push(canvas);
+            setRenderProgress(true, pageNum, pageCount, `Renderizando página ${pageNum} de ${pageCount}...`);
+          }
+
+          await pdfDoc.destroy();
+          if (token !== state.renderToken) return;
+
+          const loadedFile = {
+            name: file.name,
+            size: file.size,
+            pageCount,
+            bytes,
+            pageCanvases,
+          };
+
+          if (targetTool === 'split') {
+            state.split.file = loadedFile;
+            state.split.selectedPages = new Set(Array.from({ length: pageCount }, (_, i) => i + 1));
+          } else {
+            state.rotate.file = loadedFile;
+            state.rotate.rotations = new Array(pageCount).fill(0);
+          }
+
+          setRenderProgress(false);
+          renderWorkspace();
+          showToast(`"${file.name}" cargado (${pageCount} ${pageCount === 1 ? 'página' : 'páginas'}).`, 'success');
+        } catch (err) {
+          setRenderProgress(false);
+          showToast(err.message || 'No se pudo cargar el archivo PDF.', 'error');
+        }
+      }
+
+      // =========================================================================
+      // HERRAMIENTA 2: DIVIDIR PDF
+      // =========================================================================
+
+      /**
+       * Convierte un Set de números de página (1-indexed) a texto de rangos ej. "1-3, 5, 8-10".
+       */
+      function formatPageRanges(selectedSet) {
+        const sorted = Array.from(selectedSet).sort((a, b) => a - b);
+        if (sorted.length === 0) return '';
+
+        const ranges = [];
+        let start = sorted[0];
+        let end = sorted[0];
+
+        for (let i = 1; i < sorted.length; i++) {
+          if (sorted[i] === end + 1) {
+            end = sorted[i];
+          } else {
+            ranges.push(start === end ? `${start}` : `${start}-${end}`);
+            start = sorted[i];
+            end = sorted[i];
+          }
+        }
+        ranges.push(start === end ? `${start}` : `${start}-${end}`);
+        return ranges.join(', ');
+      }
+
+      /**
+       * Parsea un texto de rangos ej. "1-3, 5, 8-10" a un Set de páginas válidas (1..maxPage).
+       */
+      function parsePageRanges(input, maxPage) {
+        const result = new Set();
+        if (!input || !maxPage) return result;
+
+        const parts = input.split(',');
+        for (const raw of parts) {
+          const part = raw.trim();
+          if (!part) continue;
+
+          if (part.includes('-')) {
+            const [aStr, bStr] = part.split('-').map((s) => s.trim());
+            const a = parseInt(aStr, 10);
+            const b = parseInt(bStr, 10);
+            if (!Number.isNaN(a) && !Number.isNaN(b)) {
+              const from = Math.max(1, Math.min(a, b));
+              const to = Math.min(maxPage, Math.max(a, b));
+              for (let p = from; p <= to; p++) result.add(p);
+            }
+          } else {
+            const num = parseInt(part, 10);
+            if (!Number.isNaN(num) && num >= 1 && num <= maxPage) {
+              result.add(num);
+            }
+          }
+        }
+        return result;
+      }
+
+      function renderSplitGrid() {
+        dom.thumbnailGrid.innerHTML = '';
+        const file = state.split.file;
+        if (!file) return;
+
+        file.pageCanvases.forEach((sourceCanvas, idx) => {
+          const pageNum = idx + 1;
+          const isSelected = state.split.selectedPages.has(pageNum);
+
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.dataset.page = pageNum;
+          card.className = getSplitCardClasses(isSelected);
+
+          const badge = document.createElement('div');
+          badge.className = 'w-full flex items-center justify-between mb-2';
+          badge.innerHTML = `
+            <span class="text-xs font-bold tabular-nums text-stone-700 dark:text-zinc-300">Página ${pageNum}</span>
+            <span class="split-check w-5 h-5 rounded-md flex items-center justify-center transition-colors ${
+              isSelected
+                ? 'bg-brand-600 text-white'
+                : 'border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-transparent'
+            }">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+            </span>
+          `;
+
+          const previewWrap = document.createElement('div');
+          previewWrap.className =
+            'w-full h-44 rounded-lg bg-stone-100 dark:bg-zinc-950/80 border border-stone-200/70 dark:border-zinc-800 p-2 flex items-center justify-center overflow-hidden';
+          previewWrap.appendChild(createDisplayCanvas(sourceCanvas));
+
+          card.addEventListener('click', () => {
+            if (state.split.selectedPages.has(pageNum)) {
+              state.split.selectedPages.delete(pageNum);
+            } else {
+              state.split.selectedPages.add(pageNum);
+            }
+            syncSplitVisualSelection();
+            updateSplitSidebar(true);
+          });
+
+          card.append(badge, previewWrap);
+          dom.thumbnailGrid.appendChild(card);
+        });
+      }
+
+      function getSplitCardClasses(isSelected) {
+        return `split-card text-left rounded-xl border-2 p-3 flex flex-col transition-all cursor-pointer select-none ${
+          isSelected
+            ? 'border-brand-600 bg-brand-50/40 dark:bg-brand-600/10 shadow-sm'
+            : 'border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 opacity-70 hover:opacity-100 hover:border-stone-300 dark:hover:border-zinc-700'
+        }`;
+      }
+
+      function syncSplitVisualSelection() {
+        const cards = dom.thumbnailGrid.querySelectorAll('.split-card');
+        cards.forEach((card) => {
+          const pageNum = parseInt(card.dataset.page, 10);
+          const isSelected = state.split.selectedPages.has(pageNum);
+          card.className = getSplitCardClasses(isSelected);
+          const check = card.querySelector('.split-check');
+          if (check) {
+            check.className = `split-check w-5 h-5 rounded-md flex items-center justify-center transition-colors ${
+              isSelected
+                ? 'bg-brand-600 text-white'
+                : 'border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-transparent'
+            }`;
+          }
+        });
+      }
+
+      function updateSplitSidebar(syncInputText = false) {
+        const total = state.split.file ? state.split.file.pageCount : 0;
+        const selected = state.split.selectedPages.size;
+        dom.splitStatSelected.textContent = `${selected} / ${total}`;
+        dom.btnActionSplit.disabled = !state.split.file || selected === 0;
+
+        const disabledQuick = !state.split.file;
+        dom.splitSelAll.disabled = disabledQuick;
+        dom.splitSelNone.disabled = disabledQuick;
+        dom.splitSelEven.disabled = disabledQuick;
+        dom.splitSelOdd.disabled = disabledQuick;
+        dom.splitRangeInput.disabled = disabledQuick;
+
+        if (syncInputText) {
+          dom.splitRangeInput.value = formatPageRanges(state.split.selectedPages);
+        }
+      }
+
+      // Botones rápidos de selección
+      dom.splitSelAll.addEventListener('click', () => {
+        if (!state.split.file) return;
+        state.split.selectedPages = new Set(Array.from({ length: state.split.file.pageCount }, (_, i) => i + 1));
+        syncSplitVisualSelection();
+        updateSplitSidebar(true);
+      });
+
+      dom.splitSelNone.addEventListener('click', () => {
+        state.split.selectedPages.clear();
+        syncSplitVisualSelection();
+        updateSplitSidebar(true);
+      });
+
+      dom.splitSelEven.addEventListener('click', () => {
+        if (!state.split.file) return;
+        state.split.selectedPages.clear();
+        for (let p = 2; p <= state.split.file.pageCount; p += 2) {
+          state.split.selectedPages.add(p);
+        }
+        syncSplitVisualSelection();
+        updateSplitSidebar(true);
+      });
+
+      dom.splitSelOdd.addEventListener('click', () => {
+        if (!state.split.file) return;
+        state.split.selectedPages.clear();
+        for (let p = 1; p <= state.split.file.pageCount; p += 2) {
+          state.split.selectedPages.add(p);
+        }
+        syncSplitVisualSelection();
+        updateSplitSidebar(true);
+      });
+
+      // Sincronización desde el campo de texto de rangos hacia las miniaturas
+      dom.splitRangeInput.addEventListener('input', () => {
+        if (!state.split.file) return;
+        state.split.selectedPages = parsePageRanges(dom.splitRangeInput.value, state.split.file.pageCount);
+        syncSplitVisualSelection();
+        updateSplitSidebar(false);
+      });
+
+      dom.splitRangeInput.addEventListener('blur', () => {
+        if (!state.split.file) return;
+        dom.splitRangeInput.value = formatPageRanges(state.split.selectedPages);
+      });
+
+      // Acción principal: Dividir y descargar
+      dom.btnActionSplit.addEventListener('click', async () => {
+        if (!state.split.file || state.split.selectedPages.size === 0) {
+          showToast('Selecciona al menos una página para extraer.', 'warning');
+          return;
+        }
+
+        const modeInput = document.querySelector('input[name="split-mode"]:checked');
+        const mode = modeInput ? modeInput.value : 'single';
+        const sortedPages = Array.from(state.split.selectedPages).sort((a, b) => a - b);
+        const baseName = state.split.file.name.replace(/\.pdf$/i, '');
+
+        setProcessing(true, 'Dividiendo PDF...', `Extrayendo ${sortedPages.length} ${sortedPages.length === 1 ? 'página' : 'páginas'}.`);
+
+        try {
+          const srcDoc = await PDFLib.PDFDocument.load(state.split.file.bytes);
+
+          if (mode === 'single') {
+            const outDoc = await PDFLib.PDFDocument.create();
+            const zeroIndices = sortedPages.map((p) => p - 1);
+            const copied = await outDoc.copyPages(srcDoc, zeroIndices);
+            copied.forEach((p) => outDoc.addPage(p));
+
+            const outBytes = await outDoc.save();
+            downloadPdfBytes(outBytes, `${baseName}-extraido.pdf`);
+            showToast(`PDF creado con ${sortedPages.length} páginas.`, 'success');
+          } else {
+            for (let i = 0; i < sortedPages.length; i++) {
+              const pageNum = sortedPages[i];
+              dom.processingSubtitle.textContent = `Generando archivo ${i + 1} de ${sortedPages.length} (página ${pageNum})...`;
+
+              const singleDoc = await PDFLib.PDFDocument.create();
+              const [copiedPage] = await singleDoc.copyPages(srcDoc, [pageNum - 1]);
+              singleDoc.addPage(copiedPage);
+
+              const singleBytes = await singleDoc.save();
+              downloadPdfBytes(singleBytes, `${baseName}-pagina-${pageNum}.pdf`);
+
+              // Pequeña pausa para evitar que el navegador bloquee descargas múltiples
+              if (i < sortedPages.length - 1) {
+                await new Promise((res) => setTimeout(res, 220));
+              }
+            }
+            showToast(`Se descargaron ${sortedPages.length} archivos PDF individuales.`, 'success');
+          }
+        } catch (err) {
+          console.error(err);
+          showToast('Error al dividir el archivo PDF.', 'error');
+        } finally {
+          setProcessing(false);
+        }
+      });
+
+      // =========================================================================
+      // HERRAMIENTA 3: ROTAR PDF
+      // =========================================================================
+      function normalizeAngle(angle) {
+        return ((angle % 360) + 360) % 360;
+      }
+
+      function renderRotateGrid() {
+        dom.thumbnailGrid.innerHTML = '';
+        const file = state.rotate.file;
+        if (!file) return;
+
+        file.pageCanvases.forEach((sourceCanvas, idx) => {
+          const pageNum = idx + 1;
+          const deg = state.rotate.rotations[idx] || 0;
+
+          const card = document.createElement('article');
+          card.dataset.index = idx;
+          card.className =
+            'rounded-xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3 flex flex-col gap-2.5 shadow-sm';
+
+          const header = document.createElement('div');
+          header.className = 'flex items-center justify-between gap-2';
+          header.innerHTML = `
+            <span class="text-xs font-bold tabular-nums text-stone-700 dark:text-zinc-300">Página ${pageNum}</span>
+            <span class="rotate-badge px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums ${
+              deg !== 0
+                ? 'bg-brand-100 dark:bg-brand-600/25 text-brand-700 dark:text-brand-400'
+                : 'bg-stone-100 dark:bg-zinc-800 text-stone-500 dark:text-zinc-400'
+            }">${deg}°</span>
+          `;
+
+          // Marco cuadrado para que al rotar 90°/270° el canvas se vea limpio sin recortes bruscos
+          const previewWrap = document.createElement('div');
+          previewWrap.className =
+            'h-48 rounded-lg bg-stone-100 dark:bg-zinc-950/80 border border-stone-200/70 dark:border-zinc-800 p-4 flex items-center justify-center overflow-hidden';
+
+          const canvas = createDisplayCanvas(sourceCanvas);
+          canvas.classList.add('rotate-canvas', 'transition-transform', 'duration-300', 'ease-out');
+          applyVisualRotation(canvas, deg);
+          previewWrap.appendChild(canvas);
+
+          const controls = document.createElement('div');
+          controls.className = 'grid grid-cols-2 gap-1.5 pt-1 border-t border-stone-100 dark:border-zinc-800';
+          controls.innerHTML = `
+            <button type="button" title="Rotar 90° a la izquierda" class="btn-rot-left py-1.5 rounded-lg text-xs font-semibold border border-stone-200 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors flex items-center justify-center gap-1">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+              </svg>
+              <span>-90°</span>
+            </button>
+            <button type="button" title="Rotar 90° a la derecha" class="btn-rot-right py-1.5 rounded-lg text-xs font-semibold border border-stone-200 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors flex items-center justify-center gap-1">
+              <span>+90°</span>
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 10H11a8 8 0 00-8 8v2m18-10l-6 6m6-6l-6-6" />
+              </svg>
+            </button>
+          `;
+
+          controls.querySelector('.btn-rot-left').addEventListener('click', () => {
+            rotateSinglePage(idx, -90, card);
+          });
+
+          controls.querySelector('.btn-rot-right').addEventListener('click', () => {
+            rotateSinglePage(idx, 90, card);
+          });
+
+          card.append(header, previewWrap, controls);
+          dom.thumbnailGrid.appendChild(card);
+        });
+      }
+
+      function applyVisualRotation(canvasEl, deg) {
+        const scale = deg === 90 || deg === 270 ? 0.78 : 1;
+        canvasEl.style.transform = `rotate(${deg}deg) scale(${scale})`;
+      }
+
+      function rotateSinglePage(index, delta, cardEl) {
+        const nextDeg = normalizeAngle((state.rotate.rotations[index] || 0) + delta);
+        state.rotate.rotations[index] = nextDeg;
+
+        const canvasEl = cardEl.querySelector('.rotate-canvas');
+        const badgeEl = cardEl.querySelector('.rotate-badge');
+        if (canvasEl) applyVisualRotation(canvasEl, nextDeg);
+        if (badgeEl) {
+          badgeEl.textContent = `${nextDeg}°`;
+          badgeEl.className = `rotate-badge px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums ${
+            nextDeg !== 0
+              ? 'bg-brand-100 dark:bg-brand-600/25 text-brand-700 dark:text-brand-400'
+              : 'bg-stone-100 dark:bg-zinc-800 text-stone-500 dark:text-zinc-400'
+          }`;
+        }
+        updateRotateSidebar();
+      }
+
+      function rotateAllPages(delta) {
+        if (!state.rotate.file) return;
+        const cards = dom.thumbnailGrid.querySelectorAll('article[data-index]');
+        cards.forEach((card) => {
+          const idx = parseInt(card.dataset.index, 10);
+          rotateSinglePage(idx, delta, card);
+        });
+      }
+
+      function resetAllRotations() {
+        if (!state.rotate.file) return;
+        state.rotate.rotations = new Array(state.rotate.file.pageCount).fill(0);
+        const cards = dom.thumbnailGrid.querySelectorAll('article[data-index]');
+        cards.forEach((card) => {
+          const idx = parseInt(card.dataset.index, 10);
+          rotateSinglePage(idx, 0, card);
+        });
+      }
+
+      function updateRotateSidebar() {
+        const total = state.rotate.file ? state.rotate.file.pageCount : 0;
+        const modified = state.rotate.rotations.filter((deg) => deg !== 0).length;
+        dom.rotateStatModified.textContent = `${modified} / ${total}`;
+
+        const disabled = !state.rotate.file;
+        dom.rotateAllLeft.disabled = disabled;
+        dom.rotateAllRight.disabled = disabled;
+        dom.rotateResetAll.disabled = disabled || modified === 0;
+        dom.btnActionRotate.disabled = disabled;
+      }
+
+      dom.rotateAllLeft.addEventListener('click', () => rotateAllPages(-90));
+      dom.rotateAllRight.addEventListener('click', () => rotateAllPages(90));
+      dom.rotateResetAll.addEventListener('click', resetAllRotations);
+
+      // Acción principal: Aplicar rotación y descargar PDF
+      dom.btnActionRotate.addEventListener('click', async () => {
+        if (!state.rotate.file) return;
+
+        setProcessing(true, 'Aplicando rotación...', 'Guardando la nueva orientación de cada página.');
+        try {
+          const pdfDoc = await PDFLib.PDFDocument.load(state.rotate.file.bytes);
+          const pages = pdfDoc.getPages();
+
+          pages.forEach((page, i) => {
+            const addedDeg = state.rotate.rotations[i] || 0;
+            if (addedDeg !== 0) {
+              const currentDeg = (page.getRotation() && page.getRotation().angle) || 0;
+              const finalDeg = normalizeAngle(currentDeg + addedDeg);
+              page.setRotation(PDFLib.degrees(finalDeg));
+            }
+          });
+
+          const rotatedBytes = await pdfDoc.save();
+          const baseName = state.rotate.file.name.replace(/\.pdf$/i, '');
+          downloadPdfBytes(rotatedBytes, `${baseName}-rotado.pdf`);
+          showToast('¡Rotación aplicada y PDF descargado!', 'success');
+        } catch (err) {
+          console.error(err);
+          showToast('Ocurrió un error al rotar el archivo PDF.', 'error');
+        } finally {
+          setProcessing(false);
+        }
+      });
+
+      // =========================================================================
+      // INICIALIZACIÓN
+      // =========================================================================
+      switchTool('merge');
+    })();
+  </script>
+</body>
+</html>
